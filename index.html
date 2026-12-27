@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>段取り帖 — 出発から逆算する準備の時刻表</title>
+<meta name="description" content="出発・開始時刻から逆算して、準備の段取りを時刻表のように並べる帖。実況モードで1つずつこなし、間に合った記録と位が残ります。">
+<meta name="theme-color" content="#1d2a3a">
+<style>
+:root{
+  color-scheme:light;
+  --surface:#f7f3ea; --surface-c:#fffdf7; --surface-mut:#efe8d8;
+  --on-surface:#26303c; --muted:#5d6874; --outline:#d9d0bc;
+  --primary:#1d2a3a; --on-primary:#f7f3ea; --primary-c:#e3e9f0;
+  --amber:#b97a1e; --amber-bright:#f0b44a; --board:#16222f; --board-line:#2c3e50;
+  --ok:#3f7a52; --err:#b23a2e; --err-c:#f9e6e2;
+  --r-s:8px; --r-m:12px; --r-l:16px; --r-xl:28px;
+  --shadow:0 1px 2px rgba(29,42,58,.08),0 8px 24px rgba(29,42,58,.10);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--surface);color:var(--on-surface);
+  font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;
+  line-height:1.65;font-size:16px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--primary);color:var(--on-primary);padding:10px 16px;z-index:10}
+.skip:focus{left:8px;top:8px}
+:focus-visible{outline:3px solid var(--amber-bright);outline-offset:2px;border-radius:4px}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+input,select{font:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 64px}
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px;padding:12px 0 18px;border-bottom:2px solid var(--primary)}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:clamp(30px,5vw,42px);margin:0;line-height:1.2;letter-spacing:.04em}
+h1 .en{display:block;font-size:12px;letter-spacing:.32em;color:var(--amber);font-family:inherit;margin-top:4px}
+.lede{margin:0;color:var(--muted);max-width:34em}
+.rank{margin-left:auto;text-align:center;background:var(--surface-c);border:1px solid var(--outline);border-radius:var(--r-m);padding:8px 18px;box-shadow:var(--shadow)}
+.rank .stamp{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:20px;color:var(--err);border:2px solid var(--err);border-radius:50%;width:64px;height:64px;display:grid;place-items:center;margin:0 auto 2px;transform:rotate(-6deg);line-height:1.15;padding:6px}
+.rank small{color:var(--muted);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+/* 発車標ボード（大胆さはここに1か所） */
+.board{background:var(--board);color:#e8e2d2;border-radius:var(--r-l);padding:20px 20px 16px;box-shadow:var(--shadow)}
+.board-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid var(--board-line);padding-bottom:10px}
+.board-head .dest{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:20px;letter-spacing:.08em}
+.board-head .clock{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:22px;color:var(--amber-bright);font-variant-numeric:tabular-nums}
+.board .meta{display:flex;flex-wrap:wrap;gap:6px 20px;color:#a9b6c4;font-size:14px;padding:10px 0 4px;font-variant-numeric:tabular-nums}
+.board .meta b{color:var(--amber-bright);font-weight:600}
+ol.timetable{list-style:none;margin:8px 0 4px;padding:0}
+ol.timetable li{display:grid;grid-template-columns:76px 14px 1fr auto;gap:10px;align-items:baseline;padding:9px 4px;border-bottom:1px dashed var(--board-line)}
+ol.timetable li:last-child{border-bottom:none}
+.t-time{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:19px;color:var(--amber-bright);font-variant-numeric:tabular-nums}
+.t-dot{width:9px;height:9px;border-radius:50%;background:var(--board-line);align-self:center;justify-self:center}
+li.now .t-dot{background:var(--amber-bright);box-shadow:0 0 0 4px rgba(240,180,74,.25)}
+li.done{opacity:.45} li.done .t-name{text-decoration:line-through}
+.t-name{font-size:17px;overflow-wrap:anywhere}
+.t-dur{color:#a9b6c4;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.board .goal{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--amber-bright);margin-top:6px;padding-top:10px}
+.board .goal .t-time{font-size:26px}
+.board .goal .t-name{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.1em}
+.board-empty{color:#a9b6c4;padding:24px 4px;text-align:center}
+.live{margin-top:14px;background:#0f1924;border:1px solid var(--board-line);border-radius:var(--r-m);padding:14px 16px}
+.live .now-name{font-size:15px;color:#a9b6c4}
+.live .count{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:44px;line-height:1.1;color:var(--amber-bright);font-variant-numeric:tabular-nums}
+.live .count.over{color:#ff8a76}
+.live .sub{color:#a9b6c4;font-size:14px;font-variant-numeric:tabular-nums}
+.progress{height:8px;background:var(--board-line);border-radius:99px;overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;background:var(--amber-bright);width:0;transition:width .3s ease}
+@media(prefers-reduced-motion:reduce){.progress i{transition:none}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:9px 18px;border-radius:var(--r-s);border:1px solid var(--primary);background:var(--primary);color:var(--on-primary);font-weight:600}
+.btn:hover{background:#2a3c50}
+.btn.ghost{background:transparent;color:var(--primary)}
+.btn.ghost:hover{background:var(--primary-c)}
+.btn.amber{background:var(--amber-bright);border-color:var(--amber-bright);color:#2a1d05}
+.btn.amber:hover{background:#f7c46a}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.board .btn.ghost{color:#e8e2d2;border-color:var(--board-line)}
+.board .btn.ghost:hover{background:#22344a}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+/* 編集側 */
+.panel{background:var(--surface-c);border:1px solid var(--outline);border-radius:var(--r-l);padding:18px;box-shadow:var(--shadow);margin-bottom:20px}
+.panel h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:20px;margin:0 0 12px;letter-spacing:.06em}
+.field{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+label.f input,label.f select{min-height:44px;padding:8px 12px;border:1px solid var(--outline);border-radius:var(--r-s);background:#fff;color:var(--on-surface);font-size:16px}
+label.f input[type=time]{font-variant-numeric:tabular-nums}
+.templates{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{min-height:44px;padding:8px 14px;border-radius:99px;border:1px solid var(--outline);background:var(--surface);color:var(--on-surface)}
+.chip:hover{border-color:var(--amber)}
+.chip[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+ol.steps{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+ol.steps li{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--outline);border-radius:var(--r-m);padding:6px 8px}
+ol.steps .num{font-family:ui-monospace,monospace;color:var(--amber);font-weight:700;width:26px;text-align:center;font-variant-numeric:tabular-nums}
+ol.steps input[type=text]{min-height:44px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--on-surface);font-size:16px}
+ol.steps input[type=text]:hover,ol.steps input[type=text]:focus{border-color:var(--outline);background:#fff}
+.min{display:flex;align-items:center;gap:2px}
+.min button{width:40px;height:44px;border:1px solid var(--outline);background:var(--surface-c);border-radius:var(--r-s);font-size:18px}
+.min .val{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
+.ops{display:flex;gap:2px}
+.ops button{width:40px;height:44px;border:none;background:transparent;border-radius:var(--r-s);color:var(--muted);font-size:16px}
+.ops button:hover{background:var(--surface-mut);color:var(--on-surface)}
+.ops button:disabled{opacity:.3;cursor:not-allowed}
+.add{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-top:12px}
+.add input{min-height:44px;padding:8px 12px;border:1px solid var(--outline);border-radius:var(--r-s);background:#fff;font-size:16px;min-width:0}
+.add input[type=number]{width:84px;font-variant-numeric:tabular-nums}
+.hint{color:var(--muted);font-size:14px;margin:10px 0 0}
+.err{color:var(--err);background:var(--err-c);border-radius:var(--r-s);padding:8px 12px;margin-top:10px;display:none}
+.err.show{display:block}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;font-variant-numeric:tabular-nums}
+.stats b{font-size:22px;color:var(--primary)}
+.stats span{color:var(--muted);font-size:14px;display:block}
+ul.history{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+ul.history li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--outline);padding:6px 2px;font-variant-numeric:tabular-nums}
+ul.history .ok{color:var(--ok);font-weight:600}
+ul.history .late{color:var(--err);font-weight:600}
+.empty{color:var(--muted);padding:8px 2px}
+footer{margin-top:28px;color:var(--muted);font-size:14px;border-top:1px solid var(--outline);padding-top:14px}
+footer a{color:var(--amber)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:var(--primary);color:var(--on-primary);padding:12px 20px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;max-width:92vw;text-align:center;z-index:20}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:560px){
+  ol.steps li{grid-template-columns:auto 1fr auto}
+  ol.steps .ops{grid-column:2/4;justify-content:flex-end}
+  .live .count{font-size:36px}
+  .rank{margin-left:0}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">本文へ</a>
+<div class="wrap">
+<header class="top">
+  <div>
+    <h1>段取り帖<span class="en">DANDORI-CHŌ</span></h1>
+    <p class="lede">出発・開始の時刻を決めると、準備の段取りを逆算して「何時何分に何を始めるか」の時刻表にします。実況モードで1つずつこなすと、間に合った記録が残ります。</p>
+  </div>
+  <div class="rank" aria-label="段取りの位">
+    <div class="stamp" id="rankStamp">見習い</div>
+    <small id="rankSub">完走 0回</small>
+  </div>
+</header>
+
+<main id="main" class="grid">
+  <section class="board" aria-label="逆算時刻表">
+    <div class="board-head">
+      <span class="dest" id="boardTitle">朝の出発</span>
+      <span class="clock" id="clock" aria-label="現在時刻">--:--</span>
+    </div>
+    <div class="meta" id="boardMeta"></div>
+    <ol class="timetable" id="timetable"></ol>
+    <div class="goal"><span class="t-name" id="goalName">出発</span><span class="t-time" id="goalTime">--:--</span></div>
+
+    <div class="live" id="liveBox" hidden>
+      <div class="now-name" id="liveNow"></div>
+      <div class="count" id="liveCount">0:00</div>
+      <div class="sub" id="liveSub"></div>
+      <div class="progress" aria-hidden="true"><i id="liveBar"></i></div>
+      <div class="row">
+        <button class="btn amber" id="doneBtn" type="button">できた（次へ）</button>
+        <button class="btn ghost" id="quitBtn" type="button">実況をやめる</button>
+      </div>
+    </div>
+
+    <div class="row" id="boardActions">
+      <button class="btn amber" id="startBtn" type="button">段取り開始（実況）</button>
+      <button class="btn ghost" id="copyBtn" type="button">時刻表をコピー</button>
+      <button class="btn ghost" id="shareBtn" type="button">リンクで渡す</button>
+    </div>
+  </section>
+
+  <div>
+    <section class="panel" aria-labelledby="editH">
+      <h2 id="editH">段取りを組む</h2>
+      <div class="templates" id="templates" role="group" aria-label="雛形"></div>
+      <div class="field">
+        <label class="f">目指す時刻<input type="time" id="targetTime" value="08:30"></label>
+        <label class="f">目指すこと<input type="text" id="goalLabel" value="出発" maxlength="12" size="10"></label>
+        <label class="f">予備の時間（分）
+          <select id="bufferMin">
+            <option value="0">なし</option><option value="5" selected>5分</option>
+            <option value="10">10分</option><option value="15">15分</option><option value="30">30分</option>
+          </select></label>
+      </div>
+      <ol class="steps" id="stepList"></ol>
+      <form class="add" id="addForm">
+        <input type="text" id="newName" placeholder="段取りの名前（例：洗濯物を干す）" maxlength="30" aria-label="新しい段取りの名前">
+        <input type="number" id="newMin" value="10" min="1" max="240" aria-label="かかる時間（分）">
+        <button class="btn ghost" type="submit">足す</button>
+      </form>
+      <p class="err" id="formErr" role="alert"></p>
+      <p class="hint">段取りは上から順にこなします。時刻は「目指す時刻 − 予備 − かかる時間」で逆算します。名前と時間はその場で書き換えられます。</p>
+    </section>
+
+    <section class="panel" aria-labelledby="recH">
+      <h2 id="recH">間に合った記録</h2>
+      <div class="stats" id="stats"></div>
+      <ul class="history" id="history"></ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  段取りと記録はこの端末のブラウザにだけ保存されます。「リンクで渡す」は段取りをURLに畳んで渡すもので、開いた人の帖に写ります。
+  <a href="https://studysaltmuse.github.io/">Museの工房</a>の作品です。
+</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ---- 純粋ロジック（検証用にDOMから分離） ---- */
+var TEMPLATES=[
+ {id:"asa",name:"朝の出発",goal:"出発",target:"08:30",buffer:5,steps:[
+   ["起きて顔を洗う",10],["朝ごはん",20],["身支度・着替え",15],["持ち物チェック",5],["玄関で最終確認",5]]},
+ {id:"tabi",name:"旅行の朝",goal:"家を出る",target:"07:00",buffer:15,steps:[
+   ["起床・シャワー",20],["朝ごはん",20],["荷物の最終詰め",15],["家の戸締まり・ガス確認",10],["駅までの余裕確認",5]]},
+ {id:"live",name:"イベント当日",goal:"開場",target:"17:00",buffer:30,steps:[
+   ["持ち物・チケット確認",10],["身支度",30],["移動の下調べ",10],["軽い食事",30],["会場へ移動",60]]},
+ {id:"shimekiri",name:"締切の夜",goal:"提出",target:"23:59",buffer:10,steps:[
+   ["全体を通して読む",20],["直し・整え",40],["書き出しと確認",10],["提出して控えを保存",5]]}
+];
+function clampMin(v){v=Math.round(Number(v));if(!isFinite(v))return 10;return Math.min(240,Math.max(1,v));}
+function sanitizeSteps(raw){
+  if(!Array.isArray(raw))return [];
+  var out=[];
+  for(var i=0;i<raw.length&&out.length<30;i++){
+    var s=raw[i];if(!s||typeof s!=="object")continue;
+    var name=typeof s.name==="string"?s.name.trim().slice(0,30):"";
+    if(!name)continue;
+    out.push({name:name,min:clampMin(s.min)});
+  }
+  return out;
+}
+function parseTime(str){
+  if(typeof str!=="string")return null;
+  var m=str.match(/^([0-9]{1,2}):([0-9]{2})$/);if(!m)return null;
+  var h=+m[1],mi=+m[2];if(h>23||mi>59)return null;
+  return h*60+mi;
+}
+function fmtTime(totalMin){
+  var t=((Math.round(totalMin)%1440)+1440)%1440;
+  var h=Math.floor(t/60),mi=t%60;
+  return (h<10?"0":"")+h+":"+(mi<10?"0":"")+mi;
+}
+/* 逆算: 各段取りの開始時刻を返す。total=段取り合計、start=最初の開始 */
+function computeSchedule(steps,targetMin,buffer){
+  var total=steps.reduce(function(a,s){return a+s.min;},0);
+  var cursor=targetMin-buffer-total;
+  var rows=steps.map(function(s){
+    var row={name:s.name,min:s.min,start:cursor,end:cursor+s.min};
+    cursor+=s.min;return row;
+  });
+  return {rows:rows,total:total,start:targetMin-buffer-total,bufferAt:targetMin-buffer};
+}
+function sanitizeHistory(raw){
+  if(!Array.isArray(raw))return [];
+  var out=[];
+  for(var i=0;i<raw.length&&out.length<100;i++){
+    var h=raw[i];if(!h||typeof h!=="object")continue;
+    if(typeof h.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(h.date))continue;
+    var diff=Math.round(Number(h.diff));if(!isFinite(diff))continue;
+    out.push({date:h.date,name:typeof h.name==="string"?h.name.slice(0,20):"段取り",
+      diff:Math.max(-600,Math.min(600,diff))});
+  }
+  return out;
+}
+var RANKS=[[0,"見習い"],[1,"段取り上手"],[3,"時刻表の人"],[6,"逆算の達人"],[10,"段取り奉行"],[20,"段取りの主"]];
+function rankFor(doneCount){
+  var r=RANKS[0][1];
+  for(var i=0;i<RANKS.length;i++)if(doneCount>=RANKS[i][0])r=RANKS[i][1];
+  return r;
+}
+function encodeShare(state){
+  var payload={n:state.planName,g:state.goal,t:state.target,b:state.buffer,
+    s:state.steps.map(function(s){return [s.name,s.min];})};
+  var bytes=new TextEncoder().encode(JSON.stringify(payload));
+  var bin="";bytes.forEach(function(b){bin+=String.fromCharCode(b);});
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeShare(str){
+  try{
+    if(typeof str!=="string"||str.length>4000)return null;
+    var b64=str.replace(/-/g,"+").replace(/_/g,"/");
+    while(b64.length%4)b64+="=";
+    var bin=atob(b64),bytes=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    var p=JSON.parse(new TextDecoder().decode(bytes));
+    if(!p||typeof p!=="object"||!Array.isArray(p.s))return null;
+    var steps=sanitizeSteps(p.s.map(function(a){
+      return Array.isArray(a)?{name:a[0],min:a[1]}:null;}));
+    if(!steps.length||parseTime(p.t)===null)return null;
+    return {planName:typeof p.n==="string"?p.n.slice(0,20):"もらった段取り",
+      goal:typeof p.g==="string"&&p.g.trim()?p.g.trim().slice(0,12):"出発",
+      target:p.t,buffer:[0,5,10,15,30].indexOf(p.b)>=0?p.b:5,steps:steps};
+  }catch(e){return null;}
+}
+
+/* ---- ここから画面 ---- */
+if(typeof document!=="undefined"){
+var KEY="dandori-cho-v1";
+var state={planName:"朝の出発",goal:"出発",target:"08:30",buffer:5,
+  steps:sanitizeSteps(TEMPLATES[0].steps.map(function(a){return{name:a[0],min:a[1]};})),
+  history:[]};
+try{
+  var raw=localStorage.getItem(KEY);
+  if(raw){var p=JSON.parse(raw);
+    if(p&&typeof p==="object"){
+      if(typeof p.planName==="string")state.planName=p.planName.slice(0,20);
+      if(typeof p.goal==="string"&&p.goal.trim())state.goal=p.goal.trim().slice(0,12);
+      if(parseTime(p.target)!==null)state.target=p.target;
+      if([0,5,10,15,30].indexOf(p.buffer)>=0)state.buffer=p.buffer;
+      var ss=sanitizeSteps(p.steps);if(ss.length)state.steps=ss;
+      state.history=sanitizeHistory(p.history);
+    }}
+}catch(e){}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));}
+  catch(e){toast("保存できませんでした（ブラウザの保存領域を確認してください）");}
+}
+var $=function(id){return document.getElementById(id);};
+var toastTimer=null;
+function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show");},3200);}
+function esc(s){return s.replace(/[&<>"']/g,function(c){
+  return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+
+/* リンクで渡された段取りを取り込む */
+if(location.hash.length>1){
+  var shared=decodeShare(location.hash.slice(1));
+  if(shared){
+    var same=JSON.stringify(shared.steps)===JSON.stringify(state.steps);
+    if(same||confirm("リンクの段取り「"+shared.planName+"」を帖に写しますか？（今の段取りは置き換わります）")){
+      state.planName=shared.planName;state.goal=shared.goal;state.target=shared.target;
+      state.buffer=shared.buffer;state.steps=shared.steps;save();
+      toast("段取りを写しました");
+    }
+    history.replaceState(null,"",location.pathname);
+  }
+}
+
+var live=null; /* {idx, stepStartAt, runStartAt, plannedTotal} */
+
+function renderTemplates(){
+  $("templates").innerHTML=TEMPLATES.map(function(t){
+    return '<button type="button" class="chip" data-tpl="'+t.id+'" aria-pressed="'+
+      (state.planName===t.name)+'">'+esc(t.name)+"</button>";
+  }).join("")+'<button type="button" class="chip" data-tpl="blank" aria-pressed="false">まっさらから</button>';
+  Array.prototype.forEach.call($("templates").querySelectorAll("[data-tpl]"),function(b){
+    b.addEventListener("click",function(){
+      if(live){toast("実況中は雛形を変えられません");return;}
+      if(b.dataset.tpl==="blank"){
+        state.planName="わたしの段取り";state.goal="出発";state.steps=[{name:"最初の段取り",min:10}];
+      }else{
+        var t=TEMPLATES.filter(function(x){return x.id===b.dataset.tpl;})[0];
+        state.planName=t.name;state.goal=t.goal;state.target=t.target;state.buffer=t.buffer;
+        state.steps=t.steps.map(function(a){return{name:a[0],min:a[1]};});
+      }
+      save();renderAll();toast("「"+state.planName+"」を組みました");
+    });
+  });
+}
+function renderSteps(){
+  $("stepList").innerHTML=state.steps.map(function(s,i){
+    return '<li><span class="num">'+(i+1)+'</span>'+
+    '<input type="text" value="'+esc(s.name)+'" maxlength="30" data-name="'+i+'" aria-label="'+(i+1)+'番目の段取りの名前">'+
+    '<span class="min"><button type="button" data-dec="'+i+'" aria-label="時間を5分減らす">−</button>'+
+    '<span class="val">'+s.min+'分</span>'+
+    '<button type="button" data-inc="'+i+'" aria-label="時間を5分増やす">＋</button></span>'+
+    '<span class="ops">'+
+    '<button type="button" data-up="'+i+'" '+(i===0?"disabled":"")+' aria-label="上へ">↑</button>'+
+    '<button type="button" data-down="'+i+'" '+(i===state.steps.length-1?"disabled":"")+' aria-label="下へ">↓</button>'+
+    '<button type="button" data-del="'+i+'" aria-label="消す">✕</button></span></li>';
+  }).join("");
+  function guard(){if(live){toast("実況中は段取りを変えられません");return true;}return false;}
+  Array.prototype.forEach.call($("stepList").querySelectorAll("[data-name]"),function(inp){
+    inp.addEventListener("change",function(){
+      if(guard()){renderSteps();return;}
+      var v=inp.value.trim();
+      if(!v){toast("名前は空にできません");renderSteps();return;}
+      state.steps[+inp.dataset.name].name=v.slice(0,30);save();renderBoard();
+    });
+  });
+  [["dec",-5],["inc",5]].forEach(function(pair){
+    Array.prototype.forEach.call($("stepList").querySelectorAll("[data-"+pair[0]+"]"),function(b){
+      b.addEventListener("click",function(){
+        if(guard())return;
+        var i=+b.dataset[pair[0]];
+        state.steps[i].min=clampMin(state.steps[i].min+pair[1]);
+        save();renderSteps();renderBoard();
+      });
+    });
+  });
+  Array.prototype.forEach.call($("stepList").querySelectorAll("[data-up],[data-down]"),function(b){
+    b.addEventListener("click",function(){
+      if(guard())return;
+      var i=+(b.dataset.up!==undefined?b.dataset.up:b.dataset.down);
+      var j=b.dataset.up!==undefined?i-1:i+1;
+      var tmp=state.steps[i];state.steps[i]=state.steps[j];state.steps[j]=tmp;
+      save();renderSteps();renderBoard();
+    });
+  });
+  Array.prototype.forEach.call($("stepList").querySelectorAll("[data-del]"),function(b){
+    b.addEventListener("click",function(){
+      if(guard())return;
+      if(state.steps.length<=1){toast("段取りは1つ以上必要です");return;}
+      state.steps.splice(+b.dataset.del,1);save();renderSteps();renderBoard();
+    });
+  });
+}
+function nowMin(){var d=new Date();return d.getHours()*60+d.getMinutes();}
+function renderBoard(){
+  var target=parseTime(state.target);
+  var sch=computeSchedule(state.steps,target,state.buffer);
+  $("boardTitle").textContent=state.planName;
+  $("goalName").textContent=state.goal;
+  $("goalTime").textContent=fmtTime(target);
+  var untilStart=sch.start-nowMin();
+  var untilText=untilStart>0?"開始まであと <b>"+untilStart+"分</b>":
+    (untilStart===0?"<b>いま開始の時刻です</b>":"開始時刻を <b>"+(-untilStart)+"分</b> 過ぎています");
+  $("boardMeta").innerHTML="<span>段取り合計 <b>"+sch.total+"分</b></span>"+
+    "<span>予備 <b>"+state.buffer+"分</b></span><span>"+untilText+"</span>";
+  $("timetable").innerHTML=sch.rows.map(function(r,i){
+    var cls=live?(i<live.idx?"done":i===live.idx?"now":""):"";
+    return '<li class="'+cls+'"><span class="t-time">'+fmtTime(r.start)+'</span>'+
+      '<span class="t-dot" aria-hidden="true"></span>'+
+      '<span class="t-name">'+esc(r.name)+'</span>'+
+      '<span class="t-dur">'+r.min+'分</span></li>';
+  }).join("");
+  $("startBtn").disabled=!state.steps.length||!!live;
+}
+function renderRecords(){
+  var h=state.history;
+  var onTime=h.filter(function(x){return x.diff>=0;}).length;
+  $("rankStamp").textContent=rankFor(h.length);
+  $("rankSub").textContent="完走 "+h.length+"回";
+  $("stats").innerHTML=
+    "<div><b>"+h.length+"</b><span>完走した回数</span></div>"+
+    "<div><b>"+(h.length?Math.round(onTime/h.length*100)+"%":"—")+"</b><span>予定内に終わった割合</span></div>"+
+    "<div><b>"+(h.length?Math.max.apply(null,h.map(function(x){return x.diff;}))+"分":"—")+"</b><span>一番の余裕</span></div>";
+  $("history").innerHTML=h.length?h.slice(0,8).map(function(x){
+    return "<li><span>"+esc(x.date)+"　"+esc(x.name)+"</span>"+
+      (x.diff>=0?'<span class="ok">余裕 '+x.diff+'分</span>':'<span class="late">遅れ '+(-x.diff)+'分</span>')+"</li>";
+  }).join(""):'<li class="empty">まだ記録がありません。「段取り開始」で1回こなすと、ここに残ります。</li>';
+}
+function renderAll(){
+  $("targetTime").value=state.target;
+  $("goalLabel").value=state.goal;
+  $("bufferMin").value=String(state.buffer);
+  renderTemplates();renderSteps();renderBoard();renderRecords();
+}
+$("targetTime").addEventListener("change",function(){
+  if(parseTime(this.value)===null){toast("時刻を入れてください");this.value=state.target;return;}
+  state.target=this.value;save();renderBoard();
+});
+$("goalLabel").addEventListener("change",function(){
+  var v=this.value.trim();if(!v){this.value=state.goal;return;}
+  state.goal=v.slice(0,12);save();renderBoard();
+});
+$("bufferMin").addEventListener("change",function(){
+  state.buffer=+this.value;save();renderBoard();
+});
+$("addForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var err=$("formErr");err.classList.remove("show");
+  if(live){err.textContent="実況中は段取りを足せません。";err.classList.add("show");return;}
+  var name=$("newName").value.trim();
+  if(!name){err.textContent="段取りの名前を入れてください。";err.classList.add("show");$("newName").focus();return;}
+  if(state.steps.length>=30){err.textContent="段取りは30個までです。";err.classList.add("show");return;}
+  state.steps.push({name:name.slice(0,30),min:clampMin($("newMin").value)});
+  $("newName").value="";save();renderSteps();renderBoard();
+});
+
+/* 実況モード */
+var tickTimer=null;
+function fmtCount(sec){
+  var sign=sec<0?"−":"";sec=Math.abs(sec);
+  return sign+Math.floor(sec/60)+":"+("0"+(sec%60)).slice(-2);
+}
+function tick(){
+  if(!live)return;
+  var step=state.steps[live.idx];
+  var elapsed=(Date.now()-live.stepStartAt)/1000;
+  var remain=step.min*60-elapsed;
+  var c=$("liveCount");
+  c.textContent=(remain<0?"超過 ":"残り ")+fmtCount(Math.round(remain));
+  c.classList.toggle("over",remain<0);
+  var totalElapsed=(Date.now()-live.runStartAt)/1000;
+  var planned=live.plannedTotal*60;
+  $("liveSub").textContent="全体 "+fmtCount(Math.round(totalElapsed))+" / 予定 "+live.plannedTotal+
+    "分（"+(live.idx+1)+" / "+state.steps.length+" 番目）";
+  $("liveBar").style.width=Math.min(100,totalElapsed/planned*100)+"%";
+}
+$("startBtn").addEventListener("click",function(){
+  if(!state.steps.length||live)return;
+  live={idx:0,stepStartAt:Date.now(),runStartAt:Date.now(),
+    plannedTotal:state.steps.reduce(function(a,s){return a+s.min;},0)};
+  $("liveBox").hidden=false;
+  $("liveNow").textContent="いま："+state.steps[0].name+"（予定 "+state.steps[0].min+"分）";
+  tick();tickTimer=setInterval(tick,500);
+  renderBoard();$("doneBtn").focus();
+  toast("段取り開始。1つ終わるごとに「できた」を押してください");
+});
+$("doneBtn").addEventListener("click",function(){
+  if(!live)return;
+  live.idx++;
+  if(live.idx>=state.steps.length){
+    var actualMin=(Date.now()-live.runStartAt)/60000;
+    var diff=Math.round(live.plannedTotal-actualMin);
+    var d=new Date();
+    var date=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
+    state.history.unshift({date:date,name:state.planName,diff:diff});
+    state.history=sanitizeHistory(state.history);
+    live=null;clearInterval(tickTimer);$("liveBox").hidden=true;
+    save();renderBoard();renderRecords();
+    toast(diff>=0?"完走！予定より "+diff+"分 余裕がありました":"完走！予定より "+(-diff)+"分 遅れました");
+    return;
+  }
+  live.stepStartAt=Date.now();
+  $("liveNow").textContent="いま："+state.steps[live.idx].name+"（予定 "+state.steps[live.idx].min+"分）";
+  tick();renderBoard();
+});
+$("quitBtn").addEventListener("click",function(){
+  live=null;clearInterval(tickTimer);$("liveBox").hidden=true;renderBoard();
+  toast("実況をやめました（記録には残りません）");
+});
+$("copyBtn").addEventListener("click",function(){
+  var sch=computeSchedule(state.steps,parseTime(state.target),state.buffer);
+  var lines=["【"+state.planName+"】"+state.goal+" "+fmtTime(parseTime(state.target))+"（予備"+state.buffer+"分）"];
+  sch.rows.forEach(function(r){lines.push(fmtTime(r.start)+" "+r.name+"（"+r.min+"分）");});
+  lines.push(fmtTime(sch.bufferAt)+" 予備の時間");
+  lines.push(fmtTime(parseTime(state.target))+" "+state.goal);
+  copyText(lines.join("\n"),"時刻表をコピーしました");
+});
+$("shareBtn").addEventListener("click",function(){
+  var url=location.origin+location.pathname+"#"+encodeShare(state);
+  copyText(url,"段取りのリンクをコピーしました。開いた人の帖に写ります");
+});
+function copyText(text,msg){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){toast(msg);},
+      function(){fallbackCopy(text,msg);});
+  }else fallbackCopy(text,msg);
+}
+function fallbackCopy(text,msg){
+  var ta=document.createElement("textarea");ta.value=text;
+  ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);
+  ta.select();
+  try{document.execCommand("copy");toast(msg);}
+  catch(e){toast("コピーできませんでした");}
+  document.body.removeChild(ta);
+}
+function clock(){
+  var d=new Date();
+  $("clock").textContent=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+}
+clock();setInterval(function(){clock();if(!live)renderBoard();},30000);
+renderAll();
+}
+</script>
+</body>
+</html>
