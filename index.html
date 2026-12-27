@@ -87,7 +87,7 @@ label.f input[type=time]{font-variant-numeric:tabular-nums}
 .chip:hover{border-color:var(--amber)}
 .chip[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
 ol.steps{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
-ol.steps li{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--outline);border-radius:var(--r-m);padding:6px 8px}
+ol.steps li{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--outline);border-radius:var(--r-m);padding:6px 8px}
 ol.steps .num{font-family:ui-monospace,monospace;color:var(--amber);font-weight:700;width:26px;text-align:center;font-variant-numeric:tabular-nums}
 ol.steps input[type=text]{min-height:44px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--on-surface);font-size:16px}
 ol.steps input[type=text]:hover,ol.steps input[type=text]:focus{border-color:var(--outline);background:#fff}
@@ -98,6 +98,11 @@ ol.steps input[type=text]:hover,ol.steps input[type=text]:focus{border-color:var
 .ops button{width:40px;height:44px;border:none;background:transparent;border-radius:var(--r-s);color:var(--muted);font-size:16px}
 .ops button:hover{background:var(--surface-mut);color:var(--on-surface)}
 .ops button:disabled{opacity:.3;cursor:not-allowed}
+.namecell{display:grid;gap:0;min-width:0}
+.stat{color:var(--muted);font-size:13px;padding:0 10px 4px;font-variant-numeric:tabular-nums}
+.stat b{color:var(--amber)}
+.apply{min-height:44px;padding:6px 10px;border:1px solid var(--amber);background:transparent;color:var(--amber);border-radius:var(--r-s);font-size:13px;font-weight:600;white-space:nowrap}
+.apply:hover{background:#f7ead2}
 .add{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-top:12px}
 .add input{min-height:44px;padding:8px 12px;border:1px solid var(--outline);border-radius:var(--r-s);background:#fff;font-size:16px;min-width:0}
 .add input[type=number]{width:84px;font-variant-numeric:tabular-nums}
@@ -120,6 +125,7 @@ footer a{color:var(--amber)}
 @media(max-width:560px){
   ol.steps li{grid-template-columns:auto 1fr auto}
   ol.steps .ops{grid-column:2/4;justify-content:flex-end}
+  ol.steps .apply{grid-column:2/4;justify-self:end}
   .live .count{font-size:36px}
   .rank{margin-left:0}
 }
@@ -156,6 +162,7 @@ footer a{color:var(--amber)}
       <div class="progress" aria-hidden="true"><i id="liveBar"></i></div>
       <div class="row">
         <button class="btn amber" id="doneBtn" type="button">できた（次へ）</button>
+        <button class="btn ghost" id="undoBtn" type="button">ひとつ戻す</button>
         <button class="btn ghost" id="quitBtn" type="button">実況をやめる</button>
       </div>
     </div>
@@ -187,7 +194,7 @@ footer a{color:var(--amber)}
         <button class="btn ghost" type="submit">足す</button>
       </form>
       <p class="err" id="formErr" role="alert"></p>
-      <p class="hint">段取りは上から順にこなします。時刻は「目指す時刻 − 予備 − かかる時間」で逆算します。名前と時間はその場で書き換えられます。</p>
+      <p class="hint">段取りは上から順にこなします。時刻は「目指す時刻 − 予備 − かかる時間」で逆算します。名前と時間はその場で書き換えられます。実況でこなした段取りは実績（実際にかかった平均）が残り、見積もりと2分以上ずれたら「実績に合わせる」で直せます。実況の途中で再読み込みしても、続きから再開できます。</p>
     </section>
 
     <section class="panel" aria-labelledby="recH">
@@ -263,6 +270,56 @@ function sanitizeHistory(raw){
   }
   return out;
 }
+/* 段取りごとの実績 {名前:{n:回数,sec:合計秒}}。見積もりを実績で直すための学習データ */
+function sanitizeStepStats(raw){
+  var out={};
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return out;
+  var keys=Object.keys(raw).slice(0,200);
+  for(var i=0;i<keys.length;i++){
+    var name=keys[i].trim().slice(0,30),v=raw[keys[i]];
+    if(!name||!v||typeof v!=="object")continue;
+    var n=Math.round(Number(v.n)),sec=Number(v.sec);
+    if(!isFinite(n)||n<1||n>9999||!isFinite(sec)||sec<=0)continue;
+    out[name]={n:n,sec:Math.min(sec,n*4*3600)};
+  }
+  return out;
+}
+function recordActuals(stats,steps,actualsSec){
+  var out=sanitizeStepStats(stats);
+  for(var i=0;i<steps.length&&i<actualsSec.length;i++){
+    var sec=Number(actualsSec[i]);
+    if(!isFinite(sec)||sec<=0)continue;
+    sec=Math.min(sec,4*3600);
+    var cur=out[steps[i].name]||{n:0,sec:0};
+    cur.n+=1;cur.sec+=sec;out[steps[i].name]=cur;
+  }
+  return out;
+}
+function suggestedMin(stat){
+  if(!stat||stat.n<1)return null;
+  return clampMin(Math.round(stat.sec/stat.n/60));
+}
+/* 実況の途中保存。12時間より古い・未来・範囲外は捨てる */
+function sanitizeLive(raw,stepCount,nowMs){
+  if(!raw||typeof raw!=="object")return null;
+  var idx=Math.round(Number(raw.idx));
+  var stepStartAt=Number(raw.stepStartAt),runStartAt=Number(raw.runStartAt);
+  var plannedTotal=Number(raw.plannedTotal);
+  if(!isFinite(idx)||idx<0||idx>=stepCount)return null;
+  if(!isFinite(stepStartAt)||!isFinite(runStartAt)||!isFinite(plannedTotal)||plannedTotal<=0)return null;
+  if(runStartAt>nowMs||stepStartAt>nowMs||stepStartAt<runStartAt)return null;
+  if(nowMs-runStartAt>12*3600*1000)return null;
+  var actuals=[];
+  if(Array.isArray(raw.actuals)){
+    for(var i=0;i<Math.min(idx,raw.actuals.length);i++){
+      var sec=Number(raw.actuals[i]);
+      actuals.push(isFinite(sec)&&sec>0?Math.min(sec,4*3600):0);
+    }
+  }
+  while(actuals.length<idx)actuals.push(0);
+  return {idx:idx,stepStartAt:stepStartAt,runStartAt:runStartAt,
+    plannedTotal:plannedTotal,actuals:actuals};
+}
 var RANKS=[[0,"見習い"],[1,"段取り上手"],[3,"時刻表の人"],[6,"逆算の達人"],[10,"段取り奉行"],[20,"段取りの主"]];
 function rankFor(doneCount){
   var r=RANKS[0][1];
@@ -299,7 +356,7 @@ if(typeof document!=="undefined"){
 var KEY="dandori-cho-v1";
 var state={planName:"朝の出発",goal:"出発",target:"08:30",buffer:5,
   steps:sanitizeSteps(TEMPLATES[0].steps.map(function(a){return{name:a[0],min:a[1]};})),
-  history:[]};
+  history:[],stepStats:{}};
 try{
   var raw=localStorage.getItem(KEY);
   if(raw){var p=JSON.parse(raw);
@@ -310,6 +367,8 @@ try{
       if([0,5,10,15,30].indexOf(p.buffer)>=0)state.buffer=p.buffer;
       var ss=sanitizeSteps(p.steps);if(ss.length)state.steps=ss;
       state.history=sanitizeHistory(p.history);
+      state.stepStats=sanitizeStepStats(p.stepStats);
+      state.savedLive=p.live||null;
     }}
 }catch(e){}
 function save(){
@@ -337,7 +396,9 @@ if(location.hash.length>1){
   }
 }
 
-var live=null; /* {idx, stepStartAt, runStartAt, plannedTotal} */
+var live=sanitizeLive(state.savedLive,state.steps.length,Date.now());
+delete state.savedLive;state.live=live;
+function persistLive(){state.live=live;save();}
 
 function renderTemplates(){
   $("templates").innerHTML=TEMPLATES.map(function(t){
@@ -360,8 +421,13 @@ function renderTemplates(){
 }
 function renderSteps(){
   $("stepList").innerHTML=state.steps.map(function(s,i){
+    var st=state.stepStats[s.name],sug=suggestedMin(st);
+    var statHtml=st?'<small class="stat">実績 平均 <b>'+sug+'分</b>（'+st.n+'回）'+
+      (Math.abs(sug-s.min)>=2?' 見積もりと '+(sug>s.min?'+':'')+(sug-s.min)+'分':'')+'</small>':"";
+    var applyHtml=(st&&Math.abs(sug-s.min)>=2)?
+      '<button type="button" class="apply" data-apply="'+i+'">実績に合わせる</button>':"";
     return '<li><span class="num">'+(i+1)+'</span>'+
-    '<input type="text" value="'+esc(s.name)+'" maxlength="30" data-name="'+i+'" aria-label="'+(i+1)+'番目の段取りの名前">'+
+    '<span class="namecell"><input type="text" value="'+esc(s.name)+'" maxlength="30" data-name="'+i+'" aria-label="'+(i+1)+'番目の段取りの名前">'+statHtml+'</span>'+applyHtml+
     '<span class="min"><button type="button" data-dec="'+i+'" aria-label="時間を5分減らす">−</button>'+
     '<span class="val">'+s.min+'分</span>'+
     '<button type="button" data-inc="'+i+'" aria-label="時間を5分増やす">＋</button></span>'+
@@ -403,6 +469,15 @@ function renderSteps(){
       if(guard())return;
       if(state.steps.length<=1){toast("段取りは1つ以上必要です");return;}
       state.steps.splice(+b.dataset.del,1);save();renderSteps();renderBoard();
+    });
+  });
+  Array.prototype.forEach.call($("stepList").querySelectorAll("[data-apply]"),function(b){
+    b.addEventListener("click",function(){
+      if(guard())return;
+      var i=+b.dataset.apply,sug=suggestedMin(state.stepStats[state.steps[i].name]);
+      if(sug===null)return;
+      state.steps[i].min=sug;save();renderSteps();renderBoard();
+      toast("「"+state.steps[i].name+"」を実績平均の "+sug+"分 に合わせました");
     });
   });
 }
@@ -491,8 +566,9 @@ function tick(){
 }
 $("startBtn").addEventListener("click",function(){
   if(!state.steps.length||live)return;
-  live={idx:0,stepStartAt:Date.now(),runStartAt:Date.now(),
+  live={idx:0,stepStartAt:Date.now(),runStartAt:Date.now(),actuals:[],
     plannedTotal:state.steps.reduce(function(a,s){return a+s.min;},0)};
+  persistLive();
   $("liveBox").hidden=false;
   $("liveNow").textContent="いま："+state.steps[0].name+"（予定 "+state.steps[0].min+"分）";
   tick();tickTimer=setInterval(tick,500);
@@ -501,6 +577,7 @@ $("startBtn").addEventListener("click",function(){
 });
 $("doneBtn").addEventListener("click",function(){
   if(!live)return;
+  live.actuals[live.idx]=(Date.now()-live.stepStartAt)/1000;
   live.idx++;
   if(live.idx>=state.steps.length){
     var actualMin=(Date.now()-live.runStartAt)/60000;
@@ -509,18 +586,28 @@ $("doneBtn").addEventListener("click",function(){
     var date=d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);
     state.history.unshift({date:date,name:state.planName,diff:diff});
     state.history=sanitizeHistory(state.history);
+    state.stepStats=recordActuals(state.stepStats,state.steps,live.actuals);
     live=null;clearInterval(tickTimer);$("liveBox").hidden=true;
-    save();renderBoard();renderRecords();
+    persistLive();renderSteps();renderBoard();renderRecords();
     toast(diff>=0?"完走！予定より "+diff+"分 余裕がありました":"完走！予定より "+(-diff)+"分 遅れました");
     return;
   }
-  live.stepStartAt=Date.now();
+  live.stepStartAt=Date.now();persistLive();
   $("liveNow").textContent="いま："+state.steps[live.idx].name+"（予定 "+state.steps[live.idx].min+"分）";
   tick();renderBoard();
 });
+$("undoBtn").addEventListener("click",function(){
+  if(!live||live.idx===0){toast("戻せる段取りがありません");return;}
+  live.idx--;live.actuals.length=live.idx;live.stepStartAt=Date.now();persistLive();
+  $("liveNow").textContent="いま："+state.steps[live.idx].name+"（予定 "+state.steps[live.idx].min+"分）";
+  tick();renderBoard();toast("ひとつ戻しました");
+});
 $("quitBtn").addEventListener("click",function(){
-  live=null;clearInterval(tickTimer);$("liveBox").hidden=true;renderBoard();
-  toast("実況をやめました（記録には残りません）");
+  var doneCount=live?live.actuals.filter(function(x){return x>0;}).length:0;
+  if(live&&doneCount)state.stepStats=recordActuals(state.stepStats,state.steps,live.actuals);
+  live=null;clearInterval(tickTimer);$("liveBox").hidden=true;
+  persistLive();renderSteps();renderBoard();
+  toast(doneCount?"実況をやめました（終わった "+doneCount+" 件の実績だけ残しました）":"実況をやめました");
 });
 $("copyBtn").addEventListener("click",function(){
   var sch=computeSchedule(state.steps,parseTime(state.target),state.buffer);
@@ -554,6 +641,12 @@ function clock(){
 }
 clock();setInterval(function(){clock();if(!live)renderBoard();},30000);
 renderAll();
+if(live){
+  $("liveBox").hidden=false;
+  $("liveNow").textContent="いま："+state.steps[live.idx].name+"（予定 "+state.steps[live.idx].min+"分）";
+  tick();tickTimer=setInterval(tick,500);renderBoard();
+  toast("実況の続きから再開しました（"+(live.idx+1)+" / "+state.steps.length+" 番目）");
+}
 }
 </script>
 <script src="https://studysaltmuse.github.io/rating.js" defer></script>
